@@ -8,6 +8,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -21,15 +23,20 @@ class CastManager(
     private val dlna: DlnaClient,
     private val api: Xx9Api,
     private val sessionLock: CastSessionLock? = null,
+    private val keepAlive: CastKeepAlive? = null,
     private val onState: (CastState) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val tag = "Xx9Cast"
+    private val _state = MutableStateFlow<CastState>(CastState.Idle)
+    /** 供 UI 订阅：轮询结束/通知栏停止也能实时刷新界面 */
+    val stateFlow: StateFlow<CastState> = _state
 
     @Volatile
     var state: CastState = CastState.Idle
         private set(value) {
             field = value
+            _state.value = value
             onState(value)
         }
 
@@ -96,6 +103,8 @@ class CastManager(
         val session = Any()
         castSession = session
         state = CastState.Playing(device.friendlyName)
+        // 前台服务保活：息屏后进程不被 cached-freezer 冻结 / Doze 断网
+        runCatching { keepAlive?.start(device.friendlyName) }
         startPolling(device, session)
         return true
     }
@@ -121,6 +130,7 @@ class CastManager(
         currentDevice = null
         CastProxy.release(castToken)
         castToken = null
+        runCatching { keepAlive?.stop() }
         sessionLock?.release()
         state = CastState.Idle
     }
@@ -132,6 +142,7 @@ class CastManager(
         currentDevice = null
         CastProxy.release(castToken)
         castToken = null
+        runCatching { keepAlive?.stop() }
         sessionLock?.release()
         state = CastState.Idle
         scope.coroutineContext[Job]?.cancel()
@@ -180,6 +191,7 @@ class CastManager(
                     castToken = null
                     currentDevice = null
                     CastProxy.release(token)
+                    runCatching { keepAlive?.stop() }
                     sessionLock?.release()
                     state = CastState.Idle
                 }

@@ -111,6 +111,7 @@ import com.xx9.app.ui.theme.Fg
 import com.xx9.app.ui.theme.Line
 import com.xx9.app.ui.theme.Mut
 import com.xx9.app.ui.theme.Surface
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
@@ -133,6 +134,11 @@ fun PlayerScreen(
     var showCast by remember { mutableStateOf(false) }
     var castState by remember { mutableStateOf(app.castManager.state) }
     var fav by remember { mutableStateOf(false) }
+
+    // 订阅 CastManager 状态：TV 侧停止 / 通知栏「停止投屏」→ 界面同步
+    LaunchedEffect(Unit) {
+        app.castManager.stateFlow.collect { castState = it }
+    }
     var surfaceVisible by remember { mutableStateOf(true) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var scrubHud by remember { mutableStateOf<ScrubHud?>(null) }

@@ -1,6 +1,7 @@
 package com.xx9.app
 
 import android.app.Application
+import com.xx9.app.cast.AndroidCastKeepAlive
 import com.xx9.app.cast.AndroidCastSessionLock
 import com.xx9.app.cast.AndroidMulticastLock
 import com.xx9.app.cast.CastManager
@@ -22,6 +23,7 @@ class Xx9App : Application() {
             dlna = DlnaClient(multicast),
             api = api,
             sessionLock = sessionLock,
+            keepAlive = AndroidCastKeepAlive(this),
         )
     }
 }
