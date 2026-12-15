@@ -44,6 +44,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
@@ -68,6 +70,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,6 +135,8 @@ fun PlayerScreen(
     var fav by remember { mutableStateOf(false) }
     var surfaceVisible by remember { mutableStateOf(true) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var scrubHud by remember { mutableStateOf<ScrubHud?>(null) }
+    val onScrub: (ScrubHud?) -> Unit = { scrubHud = it }
 
     fun refreshCast() { castState = app.castManager.state }
 
@@ -297,6 +302,8 @@ fun PlayerScreen(
                 exo = exo,
                 surfaceVisible = surfaceVisible && !casting,
                 fullscreen = true,
+                hud = scrubHud,
+                onScrub = onScrub,
                 onPlayerView = { playerViewRef = it },
             )
             if (casting) {
@@ -391,6 +398,8 @@ fun PlayerScreen(
                             exo = exo,
                             surfaceVisible = surfaceVisible && !casting,
                             fullscreen = false,
+                            hud = scrubHud,
+                            onScrub = onScrub,
                             onPlayerView = { playerViewRef = it },
                         )
                         // §0.3：播放器 overlay 控制条右下；勿放进 PlayerActions
@@ -519,6 +528,8 @@ private fun PlayerSurface(
     exo: ExoPlayer,
     surfaceVisible: Boolean,
     fullscreen: Boolean = false,
+    hud: ScrubHud? = null,
+    onScrub: (ScrubHud?) -> Unit = {},
     onPlayerView: (PlayerView?) -> Unit,
 ) {
     Box(
@@ -537,6 +548,7 @@ private fun PlayerSurface(
             else -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
         }
         Box(boxMod, contentAlignment = Alignment.Center) {
+            val latestOnScrub by rememberUpdatedState(onScrub)
             when {
                 casting || !surfaceVisible -> {
                     Text(
@@ -553,6 +565,7 @@ private fun PlayerSurface(
                             // FIT：短竖/长横全屏时完整入画，不裁切
                             pv.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                             pv.player = exo
+                            installScrubSeek(pv) { latestOnScrub(it) }
                             onPlayerView(pv)
                             pv
                         },
@@ -568,8 +581,68 @@ private fun PlayerSurface(
                     )
                 }
             }
+            if (hud != null) ScrubHudOverlay(hud)
         }
     }
+}
+
+@Composable
+private fun ScrubHudOverlay(hud: ScrubHud) {
+    val forward = hud.deltaMs >= 0
+    val secs = kotlin.math.abs(hud.deltaMs) / 1000
+    val deltaText = "${secs} 秒"
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.30f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .background(Color.Black.copy(alpha = 0.74f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (forward) Icons.Filled.FastForward else Icons.Filled.FastRewind,
+                    contentDescription = null,
+                    tint = Acc,
+                    modifier = Modifier.height(26.dp).width(26.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    (if (forward) "快进 " else "快退 ") + deltaText,
+                    color = Acc,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${formatTimeMs(hud.targetMs)} / ${formatTimeMs(hud.totalMs)}",
+                color = Color.White,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                Modifier.width(140.dp).height(3.dp)
+                    .background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(2.dp)),
+            ) {
+                val frac = if (hud.totalMs > 0) (hud.targetMs.toFloat() / hud.totalMs).coerceIn(0f, 1f) else 0f
+                Box(
+                    Modifier.fillMaxWidth(frac).height(3.dp)
+                        .background(Acc, RoundedCornerShape(2.dp)),
+                )
+            }
+        }
+    }
+}
+
+private fun formatTimeMs(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }
 
 private fun Context.findActivity(): Activity? {
